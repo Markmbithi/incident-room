@@ -1,0 +1,37 @@
+[
+    {
+        "ref": "RUN-1",
+        "title": "A release needs a setting that is missing or renamed",
+        "body": "Signs: errors about an empty key or missing setting right after a release.\nFix: roll back the release. Then add the setting to every server and release again.\nWarning: do not edit settings by hand on live servers during an outage."
+    },
+    {
+        "ref": "RUN-2",
+        "title": "A query scans the whole table because an index is missing",
+        "body": "Signs: a slow query, EXPLAIN shows type ALL and key NULL, database CPU is high.\nFix: restore the index with ALTER TABLE ... ADD INDEX, ALGORITHM=INPLACE, LOCK=NONE.\nWarning: rolling back a release does not bring back a dropped index."
+    },
+    {
+        "ref": "RUN-3",
+        "title": "A long-running job holds a lock and blocks updates",
+        "body": "Signs: \"Lock wait timeout exceeded\", and one process has held locks for many minutes.\nFix: stop the blocking job. Its locks are released and waiting updates continue.\nWarning: restarting the service that is waiting does not help."
+    },
+    {
+        "ref": "RUN-4",
+        "title": "The database has too many connections",
+        "body": "Signs: error 1040 in several services at once.\nFix: find who holds the connections. If queue workers do, reduce the workers to their previous number.\nWarning: raising the limit during an outage can use up the server memory."
+    },
+    {
+        "ref": "RUN-5",
+        "title": "A TLS certificate has expired",
+        "body": "Signs: \"certificate has expired\" from every client at the same moment, often midnight.\nFix: renew the certificate and reload the service. Then check that automatic renewal is on.\nWarning: never turn off certificate checks to get the service working."
+    },
+    {
+        "ref": "RUN-6",
+        "title": "A server has run out of disk space",
+        "body": "Signs: \"No space left on device\", failed uploads or log writes.\nFix: free disk space by rotating old logs. Then find what filled the disk."
+    },
+    {
+        "ref": "RUN-7",
+        "title": "Traffic is higher than the servers can handle",
+        "body": "Signs: requests a minute far above normal, and every page slows down together.\nFix: add servers. Then review caching."
+    }
+]

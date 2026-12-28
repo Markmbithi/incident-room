@@ -1,0 +1,215 @@
+{
+    "slug": "shop-wide-errors",
+    "title": "Errors across the whole shop",
+    "service": "platform",
+    "alert": "Every service reports occasional HTTP 500 errors. About 1 request in 6 fails, on every page.",
+    "started_at": "2026-11-20 11:25:00",
+    "expected_cause": "connection_exhaustion",
+    "expected_fix": "reduce_workers",
+    "key_evidence": "CHG-2",
+    "logs": [
+        {
+            "ref": "LOG-1",
+            "time": "11:10:12",
+            "service": "mail",
+            "level": "info",
+            "message": "Order email queue has 9,400 jobs waiting",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-2",
+            "time": "11:22:08",
+            "service": "workers",
+            "level": "info",
+            "message": "Worker pool resized from 20 to 180",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-3",
+            "time": "11:25:03",
+            "service": "web",
+            "level": "error",
+            "message": "SQLSTATE[HY000] 1040: Too many connections",
+            "occurrences": 731
+        },
+        {
+            "ref": "LOG-4",
+            "time": "11:25:04",
+            "service": "checkout",
+            "level": "error",
+            "message": "SQLSTATE[HY000] 1040: Too many connections",
+            "occurrences": 408
+        },
+        {
+            "ref": "LOG-5",
+            "time": "11:25:06",
+            "service": "accounts",
+            "level": "error",
+            "message": "SQLSTATE[HY000] 1040: Too many connections",
+            "occurrences": 266
+        },
+        {
+            "ref": "LOG-6",
+            "time": "11:27:30",
+            "service": "mail",
+            "level": "info",
+            "message": "Order email queue has 5,100 jobs waiting",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-7",
+            "time": "11:28:00",
+            "service": "web",
+            "level": "info",
+            "message": "Traffic is normal: 1,020 requests a minute",
+            "occurrences": 1
+        }
+    ],
+    "changes": [
+        {
+            "ref": "CHG-1",
+            "time": "2026-11-20 11:18:00",
+            "kind": "deploy",
+            "service": "web",
+            "title": "Release 419: new footer links",
+            "author": "Amina",
+            "diff": "+ <a href=\"/returns\">Returns</a>\n+ <a href=\"/stores\">Our stores</a>"
+        },
+        {
+            "ref": "CHG-2",
+            "time": "2026-11-20 11:22:00",
+            "kind": "scaling",
+            "service": "workers",
+            "title": "Clear the email backlog faster",
+            "author": "Grace",
+            "diff": "- WORKER_COUNT=20\n+ WORKER_COUNT=180\n\nEach worker keeps one database connection open."
+        }
+    ],
+    "database": [
+        {
+            "ref": "DB-1",
+            "kind": "metric",
+            "title": "Connections",
+            "detail": "200 of 200 in use since 11:24, up from 58 at 11:20. 180 belong to queue workers."
+        },
+        {
+            "ref": "DB-2",
+            "kind": "metric",
+            "title": "CPU",
+            "detail": "35%. Most worker connections are idle."
+        },
+        {
+            "ref": "DB-3",
+            "kind": "lock",
+            "title": "Locks",
+            "detail": "No lock waits longer than 1s."
+        },
+        {
+            "ref": "DB-4",
+            "kind": "slow_query",
+            "title": "Slow queries",
+            "detail": "None over 1s since 11:00."
+        }
+    ],
+    "demo": {
+        "IncidentLead": [
+            [
+                "LogAnalyst",
+                {
+                    "task": "Every service has had occasional HTTP 500 errors since 11:25 on 20 November. What error do they share? Is traffic unusual?"
+                }
+            ],
+            [
+                "DatabaseAnalyst",
+                {
+                    "task": "All services fail with \"Too many connections\" since 11:25. How many connections are in use, and who holds them?"
+                }
+            ],
+            [
+                "DeployAnalyst",
+                {
+                    "task": "Queue workers hold 180 database connections since about 11:24. Was the number of workers changed? Also check anything released just before 11:25."
+                }
+            ],
+            [
+                "RunbookAgent",
+                {
+                    "task": "Queue workers have used up all database connections. What is the documented fix?"
+                }
+            ],
+            [
+                "SubmitReport",
+                {
+                    "root_cause": "connection_exhaustion",
+                    "fix": "reduce_workers",
+                    "summary": "At 11:22 the worker pool went from 20 to 180 to clear an email backlog. Each worker holds one connection, so the database reached its limit of 200 and other services were refused. Traffic is normal, no queries are slow and the 11:18 web release only added footer links. Reducing the workers frees connections. The email backlog will clear more slowly.",
+                    "evidence": [
+                        "CHG-2",
+                        "DB-1",
+                        "LOG-2",
+                        "LOG-3",
+                        "RUN-4"
+                    ]
+                }
+            ]
+        ],
+        "LogAnalyst": [
+            [
+                "SearchLogs",
+                {
+                    "level": "error"
+                }
+            ],
+            [
+                "SearchLogs",
+                {
+                    "level": "info"
+                }
+            ],
+            "Web, checkout and accounts all fail with \"Too many connections\" from 11:25:03 [LOG-3] [LOG-4] [LOG-5]. The worker pool grew from 20 to 180 at 11:22:08 [LOG-2]. Traffic is normal [LOG-7]."
+        ],
+        "DatabaseAnalyst": [
+            [
+                "InspectDatabase",
+                {
+                    "kind": "metric"
+                }
+            ],
+            [
+                "InspectDatabase",
+                {
+                    "kind": "slow_query"
+                }
+            ],
+            "All 200 connections have been in use since 11:24, up from 58, and 180 belong to queue workers [DB-1]. CPU is only 35% [DB-2] and no queries are slow [DB-4]."
+        ],
+        "DeployAnalyst": [
+            [
+                "ListChanges",
+                {}
+            ],
+            [
+                "ReadChange",
+                {
+                    "ref": "CHG-2"
+                }
+            ],
+            [
+                "ReadChange",
+                {
+                    "ref": "CHG-1"
+                }
+            ],
+            "WORKER_COUNT went from 20 to 180 at 11:22, and each worker keeps one database connection open [CHG-2]. The web release at 11:18 only added footer links [CHG-1]."
+        ],
+        "RunbookAgent": [
+            [
+                "SearchRunbooks",
+                {
+                    "problem": "too many connections, queue workers"
+                }
+            ],
+            "Reduce the workers to their previous number [RUN-4]. The runbook warns that raising the connection limit during an outage can use up the server's memory."
+        ]
+    }
+}

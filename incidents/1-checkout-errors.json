@@ -1,0 +1,222 @@
+{
+    "slug": "checkout-errors",
+    "title": "Checkout returns errors",
+    "service": "checkout",
+    "alert": "38% of checkout requests return HTTP 500. Browsing and search work normally.",
+    "started_at": "2026-11-03 14:07:00",
+    "expected_cause": "missing_config",
+    "expected_fix": "roll_back_change",
+    "key_evidence": "CHG-2",
+    "logs": [
+        {
+            "ref": "LOG-1",
+            "time": "13:52:10",
+            "service": "catalog",
+            "level": "info",
+            "message": "Search index refreshed in 2.1s",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-2",
+            "time": "14:01:33",
+            "service": "web",
+            "level": "info",
+            "message": "Release 412 started on 4 servers",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-3",
+            "time": "14:06:48",
+            "service": "checkout",
+            "level": "info",
+            "message": "Release 88 started on 3 servers",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-4",
+            "time": "14:07:12",
+            "service": "checkout",
+            "level": "error",
+            "message": "InvalidArgumentException: Payment gateway key is empty in PaymentClient.php:31",
+            "occurrences": 1284
+        },
+        {
+            "ref": "LOG-5",
+            "time": "14:07:14",
+            "service": "checkout",
+            "level": "error",
+            "message": "POST /checkout/pay returned 500",
+            "occurrences": 1284
+        },
+        {
+            "ref": "LOG-6",
+            "time": "14:07:40",
+            "service": "checkout",
+            "level": "warning",
+            "message": "Payment retry queue is growing: 312 jobs waiting",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-7",
+            "time": "14:08:05",
+            "service": "web",
+            "level": "warning",
+            "message": "Slow image response from CDN: 1.9s",
+            "occurrences": 14
+        },
+        {
+            "ref": "LOG-8",
+            "time": "14:09:20",
+            "service": "checkout",
+            "level": "info",
+            "message": "GET /checkout/address returned 200",
+            "occurrences": 5210
+        },
+        {
+            "ref": "LOG-9",
+            "time": "14:11:02",
+            "service": "mail",
+            "level": "warning",
+            "message": "SMTP connection retried once",
+            "occurrences": 3
+        }
+    ],
+    "changes": [
+        {
+            "ref": "CHG-1",
+            "time": "2026-11-03 14:01:00",
+            "kind": "deploy",
+            "service": "web",
+            "title": "Release 412: new product image sizes",
+            "author": "Amina",
+            "diff": "- <img width=\"320\">\n+ <img width=\"480\" loading=\"lazy\">"
+        },
+        {
+            "ref": "CHG-2",
+            "time": "2026-11-03 14:06:00",
+            "kind": "deploy",
+            "service": "checkout",
+            "title": "Release 88: tidy up payment settings",
+            "author": "Daniel",
+            "diff": "config/payments.php\n-   'key' => env('PAYMENT_KEY'),\n+   'key' => env('PAYMENT_GATEWAY_KEY'),\n\nNo change was made to the server environment files."
+        },
+        {
+            "ref": "CHG-3",
+            "time": "2026-11-02 09:30:00",
+            "kind": "config",
+            "service": "mail",
+            "title": "Raise SMTP timeout from 5s to 10s",
+            "author": "Joy",
+            "diff": "- SMTP_TIMEOUT=5\n+ SMTP_TIMEOUT=10"
+        }
+    ],
+    "database": [
+        {
+            "ref": "DB-1",
+            "kind": "metric",
+            "title": "Connections",
+            "detail": "41 of 200 in use. Normal for this time of day."
+        },
+        {
+            "ref": "DB-2",
+            "kind": "metric",
+            "title": "CPU",
+            "detail": "22%. No change since 13:00."
+        },
+        {
+            "ref": "DB-3",
+            "kind": "slow_query",
+            "title": "Weekly sales summary",
+            "detail": "SELECT ... FROM order_items GROUP BY product_id. 2.4s, runs once an hour, same as last week."
+        }
+    ],
+    "demo": {
+        "IncidentLead": [
+            [
+                "LogAnalyst",
+                {
+                    "task": "Checkout began returning HTTP 500 at 14:07 on 3 November. Which errors appear, and when did they start?"
+                }
+            ],
+            [
+                "DeployAnalyst",
+                {
+                    "task": "Checkout fails since 14:07 because the payment gateway key is empty. Did any change before 14:07 touch payment settings? Read the diff."
+                }
+            ],
+            [
+                "DatabaseAnalyst",
+                {
+                    "task": "Checkout has returned HTTP 500 since 14:07. Is there any sign of database trouble at that time?"
+                }
+            ],
+            [
+                "RunbookAgent",
+                {
+                    "task": "A release renamed a payment setting that is not set on the servers. What is the documented fix?"
+                }
+            ],
+            [
+                "SubmitReport",
+                {
+                    "root_cause": "missing_config",
+                    "fix": "roll_back_change",
+                    "summary": "Checkout release 88 reads the payment key from PAYMENT_GATEWAY_KEY, but the servers still only have PAYMENT_KEY. The key is empty, so every payment fails. Errors began within a minute of the release. The web release at 14:01 only changed image sizes, and the database is healthy. Rolling back release 88 restores the old setting name.",
+                    "evidence": [
+                        "LOG-3",
+                        "LOG-4",
+                        "CHG-2",
+                        "DB-1",
+                        "RUN-1"
+                    ]
+                }
+            ]
+        ],
+        "LogAnalyst": [
+            [
+                "SearchLogs",
+                {
+                    "words": "checkout payment"
+                }
+            ],
+            "The errors start at 14:07:12: \"Payment gateway key is empty\" in PaymentClient.php, 1,284 times [LOG-4], and the same number of failed payment requests [LOG-5]. Checkout release 88 started at 14:06:48, under a minute earlier [LOG-3]. The address step still works [LOG-8]."
+        ],
+        "DeployAnalyst": [
+            [
+                "ListChanges",
+                {}
+            ],
+            [
+                "ReadChange",
+                {
+                    "ref": "CHG-2"
+                }
+            ],
+            [
+                "ReadChange",
+                {
+                    "ref": "CHG-1"
+                }
+            ],
+            "Checkout release 88 at 14:06 reads the key from PAYMENT_GATEWAY_KEY instead of PAYMENT_KEY, and the server environment files were not changed [CHG-2]. The web release at 14:01 only changed image sizes, so I rule it out [CHG-1]."
+        ],
+        "DatabaseAnalyst": [
+            [
+                "InspectDatabase",
+                {
+                    "kind": "metric"
+                }
+            ],
+            "The database looks healthy. Connections are at 41 of 200 [DB-1] and CPU has been steady at 22% since 13:00 [DB-2]. I rule it out."
+        ],
+        "RunbookAgent": [
+            [
+                "SearchRunbooks",
+                {
+                    "problem": "missing or renamed setting after a release"
+                }
+            ],
+            "Roll back the release first, then add the new setting to the servers and release again [RUN-1]. The runbook warns against editing settings by hand during an outage."
+        ]
+    }
+}

@@ -1,0 +1,213 @@
+{
+    "slug": "slow-order-history",
+    "title": "Order history times out",
+    "service": "accounts",
+    "alert": "The order history page takes over 12 seconds and often times out. Other account pages are fine.",
+    "started_at": "2026-11-10 08:40:00",
+    "expected_cause": "missing_index",
+    "expected_fix": "restore_index",
+    "key_evidence": "CHG-1",
+    "logs": [
+        {
+            "ref": "LOG-1",
+            "time": "08:15:00",
+            "service": "accounts",
+            "level": "info",
+            "message": "Login rate is normal: 210 a minute",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-2",
+            "time": "08:36:22",
+            "service": "accounts",
+            "level": "info",
+            "message": "Migration 2026_11_10_clean_up_orders finished in 41s",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-3",
+            "time": "08:40:09",
+            "service": "accounts",
+            "level": "error",
+            "message": "GET /account/orders timed out after 15s",
+            "occurrences": 604
+        },
+        {
+            "ref": "LOG-4",
+            "time": "08:40:31",
+            "service": "accounts",
+            "level": "warning",
+            "message": "Slow request: GET /account/orders took 12.8s",
+            "occurrences": 1377
+        },
+        {
+            "ref": "LOG-5",
+            "time": "08:42:10",
+            "service": "web",
+            "level": "info",
+            "message": "Marketing email sent to 60,000 customers",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-6",
+            "time": "08:44:50",
+            "service": "accounts",
+            "level": "info",
+            "message": "GET /account/profile returned 200 in 90ms",
+            "occurrences": 3300
+        },
+        {
+            "ref": "LOG-7",
+            "time": "08:47:03",
+            "service": "web",
+            "level": "info",
+            "message": "Home page traffic up 18% on last Tuesday",
+            "occurrences": 1
+        }
+    ],
+    "changes": [
+        {
+            "ref": "CHG-1",
+            "time": "2026-11-10 08:35:00",
+            "kind": "deploy",
+            "service": "accounts",
+            "title": "Release 203: clean up the orders table",
+            "author": "Peter",
+            "diff": "Schema::table('orders', function (Blueprint $table) {\n-   // orders_customer_id_created_at_index\n+   $table->dropIndex(['customer_id', 'created_at']);\n+   $table->dropColumn('legacy_note');\n});"
+        },
+        {
+            "ref": "CHG-2",
+            "time": "2026-11-10 08:42:00",
+            "kind": "config",
+            "service": "web",
+            "title": "Start the November marketing campaign",
+            "author": "Grace",
+            "diff": "+ CAMPAIGN_BANNER=november"
+        }
+    ],
+    "database": [
+        {
+            "ref": "DB-1",
+            "kind": "slow_query",
+            "title": "Order history by customer",
+            "detail": "SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT 20\n12.4s average, 1,981 runs since 08:36. EXPLAIN: type ALL, key NULL, 8,204,113 rows examined, using filesort."
+        },
+        {
+            "ref": "DB-2",
+            "kind": "metric",
+            "title": "CPU",
+            "detail": "91%, up from 25% at 08:35."
+        },
+        {
+            "ref": "DB-3",
+            "kind": "metric",
+            "title": "Connections",
+            "detail": "96 of 200 in use, up from 40."
+        },
+        {
+            "ref": "DB-4",
+            "kind": "lock",
+            "title": "Locks",
+            "detail": "No lock waits longer than 1s."
+        }
+    ],
+    "demo": {
+        "IncidentLead": [
+            [
+                "DatabaseAnalyst",
+                {
+                    "task": "The order history page has taken over 12 seconds since about 08:40 on 10 November. Look for slow queries, locks and unusual load."
+                }
+            ],
+            [
+                "DeployAnalyst",
+                {
+                    "task": "Queries on orders by customer_id began scanning the whole table at about 08:36. Did a change before then touch the orders table or its indexes? Read the diff."
+                }
+            ],
+            [
+                "LogAnalyst",
+                {
+                    "task": "Which requests are slow since 08:40, and did traffic rise before or after the slowdown began?"
+                }
+            ],
+            [
+                "RunbookAgent",
+                {
+                    "task": "An index on orders was dropped, so a common query scans 8 million rows. What is the documented fix?"
+                }
+            ],
+            [
+                "SubmitReport",
+                {
+                    "root_cause": "missing_index",
+                    "fix": "restore_index",
+                    "summary": "Release 203 dropped the index on orders (customer_id, created_at) at 08:35. The order history query now scans 8.2 million rows and takes 12.4 seconds, which pushed database CPU from 25% to 91%. The marketing campaign began at 08:42, after the slowdown, and only order history is slow, so extra traffic is not the cause. There are no long lock waits.",
+                    "evidence": [
+                        "DB-1",
+                        "DB-2",
+                        "CHG-1",
+                        "LOG-4",
+                        "RUN-2"
+                    ]
+                }
+            ]
+        ],
+        "DatabaseAnalyst": [
+            [
+                "InspectDatabase",
+                {
+                    "kind": "slow_query"
+                }
+            ],
+            [
+                "InspectDatabase",
+                {
+                    "kind": "metric"
+                }
+            ],
+            [
+                "InspectDatabase",
+                {
+                    "kind": "lock"
+                }
+            ],
+            "The order history query averages 12.4s and examines 8.2 million rows with no index, starting at 08:36 [DB-1]. CPU rose from 25% to 91% [DB-2]. There are no long lock waits [DB-4]."
+        ],
+        "DeployAnalyst": [
+            [
+                "ListChanges",
+                {}
+            ],
+            [
+                "ReadChange",
+                {
+                    "ref": "CHG-1"
+                }
+            ],
+            [
+                "ReadChange",
+                {
+                    "ref": "CHG-2"
+                }
+            ],
+            "Release 203 at 08:35 dropped the orders index on customer_id and created_at [CHG-1]. The campaign change at 08:42 only turned on a banner, and it came after the slowdown [CHG-2]."
+        ],
+        "LogAnalyst": [
+            [
+                "SearchLogs",
+                {}
+            ],
+            "Only /account/orders is slow: 1,377 slow requests [LOG-4] and 604 timeouts from 08:40:09 [LOG-3]. The profile page still answers in 90ms [LOG-6]. The marketing email went out at 08:42, after the problem began [LOG-5]."
+        ],
+        "RunbookAgent": [
+            [
+                "SearchRunbooks",
+                {
+                    "problem": "slow query scans the whole table, missing index"
+                }
+            ],
+            "Recreate the index online, without locking the table [RUN-2]. The runbook warns that rolling back a release does not bring back a dropped index."
+        ]
+    }
+}

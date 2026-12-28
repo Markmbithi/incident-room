@@ -1,0 +1,207 @@
+{
+    "slug": "stock-updates-stuck",
+    "title": "Stock updates are stuck",
+    "service": "inventory",
+    "alert": "Orders are accepted but stock levels stop changing. Inventory updates fail after 50 seconds.",
+    "started_at": "2026-11-17 02:12:00",
+    "expected_cause": "lock_contention",
+    "expected_fix": "stop_blocking_job",
+    "key_evidence": "DB-1",
+    "logs": [
+        {
+            "ref": "LOG-1",
+            "time": "02:00:01",
+            "service": "reports",
+            "level": "info",
+            "message": "Job nightly-stock-report started (process 7741)",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-2",
+            "time": "02:05:00",
+            "service": "inventory",
+            "level": "info",
+            "message": "Release 57 started on 2 servers",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-3",
+            "time": "02:12:51",
+            "service": "inventory",
+            "level": "error",
+            "message": "SQLSTATE[HY000] 1205: Lock wait timeout exceeded on UPDATE products",
+            "occurrences": 892
+        },
+        {
+            "ref": "LOG-4",
+            "time": "02:13:20",
+            "service": "inventory",
+            "level": "warning",
+            "message": "Stock update queue is growing: 1,140 jobs waiting",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-5",
+            "time": "02:15:00",
+            "service": "reports",
+            "level": "info",
+            "message": "Job nightly-stock-report is still running: 31% done",
+            "occurrences": 1
+        },
+        {
+            "ref": "LOG-6",
+            "time": "02:16:44",
+            "service": "checkout",
+            "level": "info",
+            "message": "POST /checkout/pay returned 200",
+            "occurrences": 420
+        },
+        {
+            "ref": "LOG-7",
+            "time": "02:18:09",
+            "service": "inventory",
+            "level": "info",
+            "message": "Health check passed on 2 servers",
+            "occurrences": 1
+        }
+    ],
+    "changes": [
+        {
+            "ref": "CHG-1",
+            "time": "2026-11-17 02:05:00",
+            "kind": "deploy",
+            "service": "inventory",
+            "title": "Release 57: rename a stock label",
+            "author": "Joy",
+            "diff": "- 'low' => 'Low stock',\n+ 'low' => 'Only a few left',"
+        },
+        {
+            "ref": "CHG-2",
+            "time": "2026-11-16 16:20:00",
+            "kind": "deploy",
+            "service": "reports",
+            "title": "Release 31: make the nightly report consistent",
+            "author": "Daniel",
+            "diff": "- $products = Product::cursor();\n+ DB::transaction(function () {\n+     $products = Product::lockForUpdate()->get();\n      // builds the report, about 50 minutes\n+ });"
+        }
+    ],
+    "database": [
+        {
+            "ref": "DB-1",
+            "kind": "lock",
+            "title": "Blocking transaction",
+            "detail": "Process 7741 (nightly-stock-report) has held row locks on all 48,210 products since 02:00:03. 37 UPDATE products statements are waiting for it."
+        },
+        {
+            "ref": "DB-2",
+            "kind": "metric",
+            "title": "CPU",
+            "detail": "14%. Quiet, as expected at night."
+        },
+        {
+            "ref": "DB-3",
+            "kind": "metric",
+            "title": "Connections",
+            "detail": "78 of 200 in use. 37 of them are waiting for a lock."
+        },
+        {
+            "ref": "DB-4",
+            "kind": "slow_query",
+            "title": "Stock update",
+            "detail": "UPDATE products SET stock = ? WHERE id = ?\nUses the primary key. Almost all of its time is spent waiting for a lock."
+        }
+    ],
+    "demo": {
+        "IncidentLead": [
+            [
+                "LogAnalyst",
+                {
+                    "task": "Inventory updates have failed after 50 seconds since 02:12 on 17 November. What is the error, and what else was running?"
+                }
+            ],
+            [
+                "DatabaseAnalyst",
+                {
+                    "task": "UPDATE products fails with lock wait timeouts since 02:12. Which process holds the locks, and since when?"
+                }
+            ],
+            [
+                "DeployAnalyst",
+                {
+                    "task": "The nightly-stock-report job holds locks on products. Did a recent change make it lock rows? Also check the inventory release at 02:05."
+                }
+            ],
+            [
+                "RunbookAgent",
+                {
+                    "task": "A long-running report job holds row locks and blocks stock updates. What is the documented fix?"
+                }
+            ],
+            [
+                "SubmitReport",
+                {
+                    "root_cause": "lock_contention",
+                    "fix": "stop_blocking_job",
+                    "summary": "The nightly stock report has locked every product row since 02:00, so stock updates wait 50 seconds and fail. Release 31 the day before wrapped the report in a transaction that locks the rows it reads. The inventory release at 02:05 only changed a label. Stopping the job frees the locks. Release 31 must be corrected before tomorrow night, or this will happen again.",
+                    "evidence": [
+                        "DB-1",
+                        "LOG-1",
+                        "LOG-3",
+                        "CHG-2",
+                        "RUN-3"
+                    ]
+                }
+            ]
+        ],
+        "LogAnalyst": [
+            [
+                "SearchLogs",
+                {}
+            ],
+            "UPDATE products fails with \"Lock wait timeout exceeded\", 892 times from 02:12:51 [LOG-3]. The nightly-stock-report job started at 02:00:01 as process 7741 [LOG-1] and is only 31% done [LOG-5]. Checkout still works [LOG-6]."
+        ],
+        "DatabaseAnalyst": [
+            [
+                "InspectDatabase",
+                {
+                    "kind": "lock"
+                }
+            ],
+            [
+                "InspectDatabase",
+                {
+                    "kind": "slow_query"
+                }
+            ],
+            "Process 7741, the nightly-stock-report, has locked all 48,210 products since 02:00:03, and 37 updates are waiting for it [DB-1]. The update itself uses the primary key, so a missing index is ruled out [DB-4]."
+        ],
+        "DeployAnalyst": [
+            [
+                "ListChanges",
+                {}
+            ],
+            [
+                "ReadChange",
+                {
+                    "ref": "CHG-2"
+                }
+            ],
+            [
+                "ReadChange",
+                {
+                    "ref": "CHG-1"
+                }
+            ],
+            "Release 31 at 16:20 the day before put the whole report in a transaction with lockForUpdate, for about 50 minutes [CHG-2]. The inventory release at 02:05 only changed a label [CHG-1]."
+        ],
+        "RunbookAgent": [
+            [
+                "SearchRunbooks",
+                {
+                    "problem": "job holds a lock and blocks updates"
+                }
+            ],
+            "Stop the blocking job. Its locks are released and waiting updates continue [RUN-3]. Restarting the waiting service does not help, because the lock belongs to another process."
+        ]
+    }
+}
